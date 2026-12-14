@@ -20,7 +20,7 @@
       --err-bg: #fdecea;
       --err-text: #a61b1b;
     }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    *, *::before, *::after { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
     header {
       background: var(--card); border-bottom: 1px solid var(--border);
@@ -95,24 +95,20 @@
   </header>
 
   <div class="container">
-    <!-- MÀN HÌNH ĐĂNG NHẬP / ĐĂNG KÝ NHANH -->
+    <!-- MÀN HÌNH ĐĂNG NHẬP / ĐĂNG KÝ (KHÔNG CÒN TÀI KHOẢN MẪU) -->
     <section id="authView" class="card">
-      <h2>Đăng nhập hoặc Tạo tài khoản thử nghiệm (Mock)</h2>
-      <p class="badge badge-warn">Lưu ý: Chỉ dùng dữ liệu giả lập khi test/demo, không dùng STK/PIN/SĐT thật.</p>
+      <h2>Đăng nhập hoặc Tạo tài khoản</h2>
       <div class="row" style="margin: 12px 0;">
         <button id="btnShowLogin" class="secondary" onclick="setAuthTab('login')">Đăng nhập</button>
-        <button id="btnShowRegister" onclick="setAuthTab('register')">Đăng ký nhanh</button>
-        <span style="font-size:13px; color:var(--muted);">Chuyển nhanh tài khoản mẫu:</span>
-        <button class="secondary" onclick="quickLogin('U01')">An (U01)</button>
-        <button class="secondary" onclick="quickLogin('U02')">Bình (U02)</button>
-        <button class="secondary" onclick="quickLogin('U03')">Chi (U03)</button>
-        <button class="secondary" onclick="quickLogin('U04')">Dũng (U04)</button>
+        <button id="btnShowRegister" onclick="setAuthTab('register')">Đăng ký tài khoản</button>
       </div>
+
+      <div id="savedAccountsBar" class="row" style="margin-bottom: 12px;"></div>
 
       <div id="loginBox" class="grid grid-3" style="display:none;">
         <div>
-          <label>Chọn tài khoản hoặc nhập Email/SĐT</label>
-          <input id="loginContact" placeholder="VD: an.demo@example.com hoặc 0900000001" />
+          <label>Email hoặc SĐT</label>
+          <input id="loginContact" placeholder="Nhập email hoặc SĐT đã đăng ký" />
         </div>
         <div>
           <label>Mã PIN 4 số</label>
@@ -134,11 +130,11 @@
         </div>
         <div>
           <label>Email hoặc SĐT *</label>
-          <input id="regContact" placeholder="VD: khang.demo@example.com" />
+          <input id="regContact" placeholder="VD: khang@example.com hoặc 0901234567" />
         </div>
         <div>
           <label>Ngân hàng nhận tiền (tùy chọn)</label>
-          <input id="regBank" placeholder="VD: DemoBank" />
+          <input id="regBank" placeholder="VD: Vietcombank" />
         </div>
         <div>
           <label>Số tài khoản (STK - tùy chọn)</label>
@@ -162,9 +158,18 @@
           <div class="row">
             <button class="secondary" onclick="openNotificationsModal()">Thông báo nhắc nợ (<span id="unreadNotiCount">0</span>)</button>
             <button class="secondary" onclick="openProfileModal()">Hồ sơ & STK</button>
-            <button class="danger" onclick="resetDemoData()">Reset dữ liệu mẫu</button>
+            <button class="danger" onclick="clearAllStoredData()">Xóa toàn bộ dữ liệu</button>
           </div>
         </div>
+      </div>
+
+      <!-- Lịch sử đăng nhập của tài khoản (được giữ lại sau khi đăng xuất & đăng nhập lại) -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h3 style="margin:0;">Lịch sử đăng nhập của bạn</h3>
+          <span id="loginHistoryStats" class="badge badge-ok">0 phiên</span>
+        </div>
+        <div id="userLoginHistoryWrap" style="margin-top:8px;"></div>
       </div>
 
       <!-- Tạo nhóm & Tham gia nhóm bằng mã mời -->
@@ -367,7 +372,7 @@
             <button id="btnUndo" onclick="handleUndo()">Undo (Hoàn tác)</button>
             <button id="btnRedo" class="secondary" onclick="handleRedo()">Redo (Làm lại)</button>
           </div>
-          <h3>Nhật ký thao tác (ActionHistory)</h3>
+          <h3>Nhật ký thao tác & Đăng nhập (ActionHistory)</h3>
           <div id="historyTableWrap"></div>
         </div>
       </section>
@@ -382,7 +387,7 @@
   <div id="toast" class="toast"></div>
 
   <script>
-    const STORAGE_KEY = "group_expense_splitter_v1";
+    const STORAGE_KEY = "group_expense_splitter_v2";
     const MAX_MEMBERS_PER_GROUP = 100;
 
     function nowISO() {
@@ -412,7 +417,7 @@
     class BinaryHeap {
       constructor(comparator) {
         this.data = [];
-        this.cmp = comparator; // trả về < 0 nếu a có độ ưu tiên cao hơn b
+        this.cmp = comparator;
       }
       size() { return this.data.length; }
       push(item) {
@@ -454,71 +459,14 @@
       }
     }
 
-    function createInitialState() {
-      const now = nowISO();
-      const g1 = "GRP-01";
+    // Khởi tạo trạng thái rỗng ban đầu (không chứa tài khoản mẫu)
+    function createEmptyState() {
       return {
         currentUserId: null,
-        users: {
-          "U01": { user_id: "U01", name: "An", pin: "1234", contact: "an.demo@example.com", bank: "DemoBank", account: "99990001" },
-          "U02": { user_id: "U02", name: "Bình", pin: "1234", contact: "binh.demo@example.com", bank: "DemoBank", account: "99990002" },
-          "U03": { user_id: "U03", name: "Chi", pin: "1234", contact: "chi.demo@example.com", bank: "DemoBank", account: "99990003" },
-          "U04": { user_id: "U04", name: "Dũng", pin: "1234", contact: "dung.demo@example.com", bank: "DemoBank", account: "99990004" }
-        },
-        // Hash Table ánh xạ mã mời (chuẩn hóa chữ hoa) -> group_id
-        inviteCodes: {
-          "DEMO01": g1
-        },
-        groups: {
-          [g1]: {
-            group_id: g1,
-            group_name: "Chuyến đi Vũng Tàu (Mẫu)",
-            admin_id: "U01",
-            created_at: now,
-            // Hash Table member_id -> member object
-            members: {
-              "U01": { member_id: "U01", name: "An", joined_at: now, is_active: true },
-              "U02": { member_id: "U02", name: "Bình", joined_at: now, is_active: true },
-              "U03": { member_id: "U03", name: "Chi", joined_at: now, is_active: true },
-              "U04": { member_id: "U04", name: "Dũng", joined_at: now, is_active: true }
-            },
-            // FIFO Queue lưu yêu cầu tham gia chờ Admin duyệt
-            pendingQueue: [],
-            // Mảng động lưu các khoản chi theo thứ tự thời gian
-            expenses: [
-              {
-                expense_id: "EXP-1001",
-                description: "Đặt phòng khách sạn",
-                amount: 1200000,
-                payer_id: "U01",
-                created_by: "U01",
-                expense_date: todayDate(),
-                created_at: now,
-                updated_at: now,
-                split_method: "equal",
-                note: "Chia đều 4 người",
-                allocations: [
-                  { member_id: "U01", share_amount: 300000 },
-                  { member_id: "U02", share_amount: 300000 },
-                  { member_id: "U03", share_amount: 300000 },
-                  { member_id: "U04", share_amount: 300000 }
-                ]
-              }
-            ],
-            repayments: [],
-            history: [
-              {
-                history_id: "HIS-1",
-                action_type: "ADD_EXPENSE",
-                entity_id: "EXP-1001",
-                created_at: now,
-                summary: "An tạo khoản chi 'Đặt phòng khách sạn' (1.200.000đ)"
-              }
-            ],
-            undoStack: [],
-            redoStack: []
-          }
-        },
+        currentSessionId: null,
+        users: {},
+        inviteCodes: {},
+        groups: {},
         notifications: []
       };
     }
@@ -526,36 +474,107 @@
     let state = loadState();
     let activeGroupId = null;
     let activeGroupTab = "expenses";
-    let filteredExpenseIds = null; // null = hiển thị tất cả
+    let filteredExpenseIds = null;
+
+    function normalizeState(rawObj) {
+      const base = createEmptyState();
+      const merged = { ...base, ...(rawObj || {}) };
+      merged.users = merged.users || {};
+      merged.inviteCodes = merged.inviteCodes || {};
+      merged.groups = merged.groups || {};
+      merged.notifications = Array.isArray(merged.notifications) ? merged.notifications : [];
+      Object.values(merged.users).forEach((u) => {
+        if (!Array.isArray(u.loginHistory)) u.loginHistory = [];
+      });
+      return merged;
+    }
 
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) {
-          const init = createInitialState();
+          const init = createEmptyState();
           saveState(init);
           return init;
         }
-        return JSON.parse(raw);
+        return normalizeState(JSON.parse(raw));
       } catch (e) {
-        return createInitialState();
+        return createEmptyState();
       }
     }
 
     function saveState(nextState = state) {
-      state = nextState;
+      state = normalizeState(nextState);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     }
 
-    function resetDemoData() {
+    function clearAllStoredData() {
+      if (!confirm("Xóa toàn bộ tài khoản, lịch sử đăng nhập, nhóm và khoản chi trên trình duyệt này?")) return;
       activeGroupId = null;
       filteredExpenseIds = null;
-      saveState(createInitialState());
+      saveState(createEmptyState());
       renderAll();
-      showToast("Đã khôi phục dữ liệu mẫu ban đầu.");
+      showToast("Đã xóa toàn bộ dữ liệu đã lưu.");
     }
 
-    // --- ĐĂNG NHẬP & HỒ SƠ ---
+    // Ghi nhận lịch sử đăng nhập vào từng tài khoản & đồng bộ vào lịch sử các nhóm của người dùng
+    function appendLoginSessionToUser(user, eventLabel = "Đăng nhập") {
+      if (!Array.isArray(user.loginHistory)) user.loginHistory = [];
+      const ts = nowISO();
+      const sessionId = "SES-" + Date.now() + "-" + Math.floor(100 + Math.random() * 900);
+      const deviceInfo = navigator.userAgent.slice(0, 80) || "Trình duyệt Web";
+
+      const entry = {
+        session_id: sessionId,
+        login_at: ts,
+        logout_at: null,
+        event_label: eventLabel,
+        device: deviceInfo
+      };
+      user.loginHistory.unshift(entry);
+      state.currentUserId = user.user_id;
+      state.currentSessionId = sessionId;
+
+      // Lưu dấu vết đăng nhập vào nhật ký các nhóm mà tài khoản đang tham gia
+      Object.values(state.groups).forEach((g) => {
+        if (g.members && g.members[user.user_id]) {
+          g.history = g.history || [];
+          g.history.unshift({
+            history_id: "HIS-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+            created_at: ts,
+            summary: `${user.name} (${eventLabel})`
+          });
+        }
+      });
+    }
+
+    function markLogoutOnCurrentSession() {
+      const uid = state.currentUserId;
+      const sid = state.currentSessionId;
+      const ts = nowISO();
+      if (uid && state.users[uid]) {
+        const user = state.users[uid];
+        const list = user.loginHistory || [];
+        const target = list.find((s) => s.session_id === sid) || list[0];
+        if (target && !target.logout_at) {
+          target.logout_at = ts;
+        }
+        Object.values(state.groups).forEach((g) => {
+          if (g.members && g.members[uid]) {
+            g.history = g.history || [];
+            g.history.unshift({
+              history_id: "HIS-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+              created_at: ts,
+              summary: `${user.name} đăng xuất`
+            });
+          }
+        });
+      }
+      state.currentUserId = null;
+      state.currentSessionId = null;
+    }
+
+    // --- ĐĂNG NHẬP, ĐĂNG KÝ, ĐĂNG XUẤT & HỒ SƠ ---
     function setAuthTab(tab) {
       document.getElementById("loginBox").style.display = tab === "login" ? "grid" : "none";
       document.getElementById("registerBox").style.display = tab === "register" ? "grid" : "none";
@@ -563,12 +582,12 @@
       document.getElementById("btnShowRegister").className = tab === "register" ? "" : "secondary";
     }
 
-    function quickLogin(userId) {
-      if (!state.users[userId]) return;
-      state.currentUserId = userId;
-      saveState();
-      renderAll();
-      showToast(`Đã đăng nhập tài khoản ${state.users[userId].name}.`);
+    function quickFillAccount(userId) {
+      const u = state.users[userId];
+      if (!u) return;
+      setAuthTab("login");
+      document.getElementById("loginContact").value = u.contact;
+      document.getElementById("loginPin").focus();
     }
 
     function handleLogin() {
@@ -578,10 +597,11 @@
         (u) => (u.contact.toLowerCase() === contact || u.user_id.toLowerCase() === contact) && u.pin === pin
       );
       if (!found) {
-        alert("Không tìm thấy tài khoản hoặc mã PIN không đúng (mã PIN mặc định của tài khoản mẫu là 1234).");
+        alert("Không tìm thấy tài khoản hoặc mã PIN không đúng.");
         return;
       }
-      state.currentUserId = found.user_id;
+      appendLoginSessionToUser(found, "Đăng nhập");
+      document.getElementById("loginPin").value = "";
       saveState();
       renderAll();
       showToast(`Chào mừng ${found.name} quay lại!`);
@@ -598,19 +618,47 @@
         alert("Vui lòng nhập đầy đủ Tên hiển thị, Mã PIN gồm đúng 4 chữ số và Email/SĐT.");
         return;
       }
+
+      const duplicated = Object.values(state.users).find(
+        (u) => u.contact.toLowerCase() === contact.toLowerCase()
+      );
+      if (duplicated) {
+        alert("Email hoặc SĐT này đã được đăng ký. Hãy chuyển sang tab Đăng nhập.");
+        return;
+      }
+
       const id = "U" + String(Object.keys(state.users).length + 1).padStart(2, "0") + "_" + Math.floor(10 + Math.random() * 89);
-      state.users[id] = { user_id: id, name, pin, contact, bank, account };
-      state.currentUserId = id;
+      const newUser = {
+        user_id: id,
+        name,
+        pin,
+        contact,
+        bank,
+        account,
+        created_at: nowISO(),
+        loginHistory: []
+      };
+      state.users[id] = newUser;
+      appendLoginSessionToUser(newUser, "Đăng ký & Đăng nhập lần đầu");
+
+      document.getElementById("regName").value = "";
+      document.getElementById("regPin").value = "";
+      document.getElementById("regContact").value = "";
+      document.getElementById("regBank").value = "";
+      document.getElementById("regAccount").value = "";
+
       saveState();
       renderAll();
       showToast(`Tạo tài khoản thành công cho ${name}.`);
     }
 
     function logout() {
-      state.currentUserId = null;
+      markLogoutOnCurrentSession();
       activeGroupId = null;
+      filteredExpenseIds = null;
       saveState();
       renderAll();
+      showToast("Đã đăng xuất. Lịch sử đăng nhập và dữ liệu nhóm vẫn được lưu giữ.");
     }
 
     function openProfileModal() {
@@ -640,7 +688,6 @@
       u.contact = document.getElementById("profContact").value.trim();
       u.bank = document.getElementById("profBank").value.trim();
       u.account = document.getElementById("profAccount").value.trim();
-      // Đồng bộ tên trong các nhóm
       Object.values(state.groups).forEach((g) => {
         if (g.members[u.user_id]) g.members[u.user_id].name = u.name;
       });
@@ -678,7 +725,6 @@
         }
       }
 
-      // Chỉ các khoản hoàn trả đã CONFIRMED mới trừ vào số dư công nợ
       for (const rep of group.repayments) {
         if (rep.status !== "CONFIRMED") continue;
         if (balMap[rep.from_member_id]) balMap[rep.from_member_id].repSent += rep.amount;
@@ -694,9 +740,7 @@
 
     function simplifyDebtsGreedy(group) {
       const balMap = computeGroupBalances(group);
-      // Max-Heap cho chủ nợ (balance > 0 lớn nhất lên trước)
       const creditors = new BinaryHeap((a, b) => b.amount - a.amount);
-      // Max-Heap cho con nợ theo giá trị tuyệt đối nợ (|balance| lớn nhất lên trước)
       const debtors = new BinaryHeap((a, b) => b.amount - a.amount);
 
       Object.values(balMap).forEach((row) => {
@@ -818,7 +862,6 @@
           g.pendingQueue.unshift(req);
           return;
         }
-        // Thành viên mới có số dư mặc định 0đ, không tính hồi tố các khoản chi cũ
         g.members[req.user_id] = {
           member_id: req.user_id,
           name: req.name,
@@ -1046,7 +1089,6 @@
       showToast("Đã xóa khoản chi (có thể bấm Undo để khôi phục).");
     }
 
-    // Undo / Redo dùng 2 Stack
     function handleUndo() {
       const g = state.groups[activeGroupId];
       if (!g || g.undoStack.length === 0) return alert("Không có thao tác nào để Undo.");
@@ -1096,7 +1138,6 @@
         renderExpensesTab();
         return;
       }
-      // Hash Map tra cứu nhanh theo mã khoản chi
       const expMap = new Map(g.expenses.map((e) => [e.expense_id.toUpperCase(), e]));
       const found = expMap.get(code);
       if (!found) {
@@ -1241,7 +1282,7 @@
         note,
         proof_image: proofBase64,
         created_at: now,
-        status: "PENDING" // PENDING -> CONFIRMED hoặc REJECTED
+        status: "PENDING"
       });
       g.history.unshift({
         history_id: "HIS-" + Date.now(),
@@ -1319,10 +1360,56 @@
       const isLoggedIn = Boolean(state.currentUserId && state.users[state.currentUserId]);
       document.getElementById("authView").style.display = isLoggedIn ? "none" : "block";
       document.getElementById("appView").style.display = isLoggedIn ? "block" : "none";
+      renderSavedAccountsBar();
       renderHeaderAndDashboard();
       if (!isLoggedIn) return;
+      renderUserLoginHistory();
       renderGroupsList();
       renderGroupDetail();
+    }
+
+    function renderSavedAccountsBar() {
+      const bar = document.getElementById("savedAccountsBar");
+      const list = Object.values(state.users);
+      if (list.length === 0) {
+        bar.innerHTML = `<span style="font-size:13px; color:var(--muted);">Chưa có tài khoản nào trên trình duyệt này. Hãy tạo tài khoản mới để bắt đầu.</span>`;
+        return;
+      }
+      bar.innerHTML = `<span style="font-size:13px; color:var(--muted);">Tài khoản đã lưu trên thiết bị:</span>` +
+        list.map((u) => `<button type="button" class="secondary" onclick="quickFillAccount('${u.user_id}')">${escapeHtml(u.name)} (${escapeHtml(u.contact)})</button>`).join("");
+    }
+
+    function renderUserLoginHistory() {
+      const u = state.users[state.currentUserId];
+      if (!u) return;
+      const history = u.loginHistory || [];
+      document.getElementById("loginHistoryStats").textContent = `${history.length} lần đăng nhập`;
+      const wrap = document.getElementById("userLoginHistoryWrap");
+      if (history.length === 0) {
+        wrap.innerHTML = `<p style="color:var(--muted);">Chưa có lịch sử đăng nhập.</p>`;
+        return;
+      }
+      const rows = history.map((item, idx) => {
+        const statusBadge = item.logout_at
+          ? `<span class="badge badge-warn">Đã đăng xuất lúc ${escapeHtml(item.logout_at)}</span>`
+          : `<span class="badge badge-ok">Đang hoạt động</span>`;
+        return `
+          <tr>
+            <td>#${history.length - idx}</td>
+            <td><strong>${escapeHtml(item.login_at)}</strong></td>
+            <td>${escapeHtml(item.event_label || "Đăng nhập")}</td>
+            <td>${statusBadge}</td>
+            <td><small style="color:var(--muted);">${escapeHtml(item.device || "")}</small></td>
+          </tr>
+        `;
+      }).join("");
+
+      wrap.innerHTML = `
+        <table>
+          <thead><tr><th>Lần</th><th>Thời điểm đăng nhập</th><th>Loại sự kiện</th><th>Trạng thái phiên</th><th>Thiết bị</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
     }
 
     function renderHeaderAndDashboard() {
@@ -1438,7 +1525,6 @@
         <span>Mã mời đang mở: <strong>${codesOfGroup.length ? codesOfGroup.join(", ") : "Chưa có"}</strong></span>
       `;
 
-      // Populate selects
       const memberOpts = Object.values(g.members)
         .map((m) => `<option value="${m.member_id}">${escapeHtml(m.name)}</option>`)
         .join("");
@@ -1685,983 +1771,5 @@
 
     renderAll();
   </script>
-</body>
-</html>
-<script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-  import {
-    getFirestore,
-    collection,
-    doc,
-    addDoc,
-    getDocs,
-    updateDoc,
-    deleteDoc,
-    query,
-    where,
-    orderBy,
-    onSnapshot,
-    serverTimestamp
-  } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-
-  // 1. DÁN CẤU HÌNH FIREBASE CỦA BẠN VÀO ĐÂY
-  const firebaseConfig = {
-    apiKey: "YOUR_API_KEY",
-    authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-    projectId: "YOUR_PROJECT_ID",
-    storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-    messagingSenderId: "YOUR_SENDER_ID",
-    appId: "YOUR_APP_ID"
-  };
-
-  const app = initializeApp(firebaseConfig);
-  const db = getFirestore(app);
-
-  // Hàm phụ trợ: Tạo mã mời 6 ký tự ngẫu nhiên
-  function generateInviteCode() {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let code = "";
-    for (let i = 0; i < 6; i++) {
-      code += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return code;
-  }
-
-  // Hàm phụ trợ: Ghi nhật ký mọi thay đổi vào collection 'activityLogs'
-  async function writeActivityLog(groupId, actor, action, beforeData = null, afterData = null) {
-    await addDoc(collection(db, "activityLogs"), {
-      groupId,
-      actor: actor || "Thành viên ẩn danh",
-      action,
-      beforeData,
-      afterData,
-      timestamp: serverTimestamp()
-    });
-  }
-
-  // ==========================================
-  // 2. CÁC HÀM QUẢN LÝ NHÓM (GROUPS)
-  // ==========================================
-
-  // Tạo nhóm mới (Tối thiểu 4 thành viên, tối đa 100 thành viên)
-  async function createGroup(groupName, membersList, actorName) {
-    if (!Array.isArray(membersList) || membersList.length < 4 || membersList.length > 100) {
-      throw new Error("Nhóm phải có từ 4 đến 100 thành viên.");
-    }
-
-    // Đảm bảo mã mời không bị trùng
-    let inviteCode = generateInviteCode();
-    let isDuplicate = true;
-    while (isDuplicate) {
-      const snap = await getDocs(query(collection(db, "groups"), where("inviteCode", "==", inviteCode)));
-      if (snap.empty) {
-        isDuplicate = false;
-      } else {
-        inviteCode = generateInviteCode();
-      }
-    }
-
-    const groupPayload = {
-      name: groupName.trim(),
-      inviteCode,
-      members: membersList,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    };
-
-    const docRef = await addDoc(collection(db, "groups"), groupPayload);
-    await writeActivityLog(docRef.id, actorName, "Tạo nhóm mới", null, {
-      name: groupPayload.name,
-      inviteCode,
-      members: membersList
-    });
-
-    return { id: docRef.id, inviteCode };
-  }
-
-  // Tham gia / mở nhóm bằng mã mời
-  async function getGroupByInviteCode(inviteCode) {
-    const q = query(
-      collection(db, "groups"),
-      where("inviteCode", "==", inviteCode.trim().toUpperCase())
-    );
-    const snap = await getDocs(q);
-    if (snap.empty) return null;
-    const docSnap = snap.docs[0];
-    return { id: docSnap.id, ...docSnap.data() };
-  }
-
-  // Thêm thành viên mới vào nhóm (giới hạn tối đa 100 người)
-  async function addMemberToGroup(groupId, currentMembers, newMemberName, actorName) {
-    if (currentMembers.length >= 100) {
-      throw new Error("Nhóm đã đạt giới hạn tối đa 100 thành viên.");
-    }
-    const cleanName = newMemberName.trim();
-    if (!cleanName || currentMembers.includes(cleanName)) {
-      throw new Error("Tên thành viên không hợp lệ hoặc đã tồn tại.");
-    }
-
-    const updatedMembers = [...currentMembers, cleanName];
-    await updateDoc(doc(db, "groups", groupId), {
-      members: updatedMembers,
-      updatedAt: serverTimestamp()
-    });
-
-    await writeActivityLog(groupId, actorName, `Thêm thành viên: ${cleanName}`, currentMembers, updatedMembers);
-    return updatedMembers;
-  }
-
-  // ==========================================
-  // 3. CÁC HÀM QUẢN LÝ KHOẢN CHI (EXPENSES)
-  // ==========================================
-
-  // Thêm khoản chi mới
-  async function addExpense(groupId, expenseData, actorName) {
-    // expenseData: { title, amount, paidBy, splitBetween, note }
-    const payload = {
-      groupId,
-      title: expenseData.title.trim(),
-      amount: Number(expenseData.amount),
-      paidBy: expenseData.paidBy,
-      splitBetween: expenseData.splitBetween,
-      note: expenseData.note || "",
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    };
-
-    const docRef = await addDoc(collection(db, "expenses"), payload);
-    await writeActivityLog(groupId, actorName, `Thêm khoản chi: ${payload.title}`, null, payload);
-    return docRef.id;
-  }
-
-  // Chỉnh sửa khoản chi đã có
-  async function updateExpense(groupId, expenseId, oldData, newData, actorName) {
-    const updatedFields = {
-      title: newData.title.trim(),
-      amount: Number(newData.amount),
-      paidBy: newData.paidBy,
-      splitBetween: newData.splitBetween,
-      note: newData.note || "",
-      updatedAt: serverTimestamp()
-    };
-
-    await updateDoc(doc(db, "expenses", expenseId), updatedFields);
-    await writeActivityLog(groupId, actorName, `Cập nhật khoản chi: ${updatedFields.title}`, oldData, updatedFields);
-  }
-
-  // Xóa khoản chi
-  async function deleteExpense(groupId, expenseId, oldData, actorName) {
-    await deleteDoc(doc(db, "expenses", expenseId));
-    await writeActivityLog(groupId, actorName, `Xóa khoản chi: ${oldData.title}`, oldData, null);
-  }
-
-  // ==========================================
-  // 4. LẮNG NGHE DỮ LIỆU REALTIME KHI MỞ NHÓM
-  // ==========================================
-
-  function subscribeGroupData(groupId, onExpensesChange, onLogsChange) {
-    // Lắng nghe danh sách khoản chi của nhóm
-    const qExpenses = query(
-      collection(db, "expenses"),
-      where("groupId", "==", groupId),
-      orderBy("createdAt", "desc")
-    );
-    const unsubExpenses = onSnapshot(qExpenses, (snapshot) => {
-      const items = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      onExpensesChange(items); // Gọi hàm render UI + thuật toán chia nợ của bạn tại đây
-    });
-
-    // Lắng nghe lịch sử thay đổi của nhóm
-    const qLogs = query(
-      collection(db, "activityLogs"),
-      where("groupId", "==", groupId),
-      orderBy("timestamp", "desc")
-    );
-    const unsubLogs = onSnapshot(qLogs, (snapshot) => {
-      const logs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      onLogsChange(logs); // Gọi hàm hiển thị lịch sử thay đổi trên UI
-    });
-
-    // Trả về hàm hủy lắng nghe khi người dùng rời nhóm
-    return () => {
-      unsubExpenses();
-      unsubLogs();
-    };
-  }
-
-  // Gắn ra window để các nút bấm onclick trong HTML gọi trực tiếp được
-  window.DBService = {
-    createGroup,
-    getGroupByInviteCode,
-    addMemberToGroup,
-    addExpense,
-    updateExpense,
-    deleteExpense,
-    subscribeGroupData
-  };
-</script>
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Group Expense Splitter • Greedy + Heap + Undo/Redo</title>
-  <style>
-    :root {
-      --bg: #f4f6f9;
-      --card: #ffffff;
-      --text: #18202c;
-      --muted: #5c687a;
-      --primary: #0f52ba;
-      --primary-hover: #0b3f91;
-      --border: #dfe5ee;
-      --ok-bg: #e7f6ec;
-      --ok-text: #136f38;
-      --warn-bg: #fff3e0;
-      --warn-text: #9a4d00;
-      --err-bg: #fdecea;
-      --err-text: #a61b1b;
-    }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
-    header {
-      background: var(--card);
-      border-bottom: 1px solid var(--border);
-      padding: 14px 24px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-    header h1 { margin: 0; font-size: 18px; color: var(--primary); }
-    .badge {
-      padding: 5px 12px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 600;
-      background: var(--warn-bg);
-      color: var(--warn-text);
-    }
-    .badge.logged-in { background: var(--ok-bg); color: var(--ok-text); }
-    .container { max-width: 980px; margin: 28px auto; padding: 0 16px; }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 22px;
-      margin-bottom: 20px;
-      box-shadow: 0 2px 6px rgba(16, 24, 40, 0.04);
-    }
-    .card h2 { margin-top: 0; font-size: 20px; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
-    .tab-btn {
-      padding: 9px 16px;
-      border: 1px solid var(--border);
-      background: #eef2f7;
-      color: var(--text);
-      border-radius: 8px;
-      cursor: pointer;
-      font-weight: 600;
-    }
-    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 14px;
-      margin-bottom: 14px;
-    }
-    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; color: #344054; }
-    input, select {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      font-size: 14px;
-      background: #fff;
-    }
-    input:focus, select:focus { outline: none; border-color: var(--primary); }
-    .btn {
-      padding: 10px 18px;
-      border: none;
-      border-radius: 8px;
-      background: var(--primary);
-      color: #fff;
-      font-weight: 600;
-      cursor: pointer;
-      font-size: 14px;
-    }
-    .btn:hover { background: var(--primary-hover); }
-    .btn-outline {
-      background: #fff;
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-    .btn-outline:hover { background: #f2f4f7; }
-    .btn-danger { background: #d92d20; color: #fff; }
-    .btn-danger:hover { background: #b42318; }
-    .alert {
-      padding: 10px 14px;
-      border-radius: 8px;
-      font-size: 13px;
-      margin-bottom: 14px;
-      display: none;
-    }
-    .alert.err { background: var(--err-bg); color: var(--err-text); display: block; }
-    .alert.ok { background: var(--ok-bg); color: var(--ok-text); display: block; }
-    .hidden { display: none !important; }
-    table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 10px; }
-    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-    th { background: #f8fafc; font-weight: 600; color: var(--muted); }
-    .saved-accounts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; align-items: center; }
-    .account-chip {
-      padding: 6px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: #f8fafc;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .account-chip:hover { border-color: var(--primary); color: var(--primary); }
-    .pill {
-      display: inline-block;
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 600;
-      background: #eef2f7;
-    }
-    .flex-between { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
-  </style>
-</head>
-<body>
-
-<header>
-  <h1>Group Expense Splitter • Greedy + Heap + Undo/Redo</h1>
-  <div style="display:flex; align-items:center; gap:10px;">
-    <span id="userStatusBadge" class="badge">Chưa đăng nhập</span>
-    <button id="logoutBtn" class="btn btn-outline hidden" onclick="handleLogout()">Đăng xuất</button>
-  </div>
-</header>
-
-<div class="container">
-  <!-- KHU VỰC ĐĂNG NHẬP / ĐĂNG KÝ (ĐÃ BỎ TÀI KHOẢN MẪU) -->
-  <section id="authSection" class="card">
-    <h2>Đăng nhập hoặc Tạo tài khoản mới</h2>
-
-    <div id="authAlert" class="alert"></div>
-
-    <div class="tabs">
-      <button id="tabLoginBtn" class="tab-btn active" onclick="switchAuthTab('login')">Đăng nhập</button>
-      <button id="tabRegisterBtn" class="tab-btn" onclick="switchAuthTab('register')">Đăng ký tài khoản</button>
-    </div>
-
-    <!-- Gợi ý nhanh các tài khoản đã từng đăng nhập trên trình duyệt này (nếu có) -->
-    <div id="recentUsersBox" class="saved-accounts hidden">
-      <span style="font-size:13px; color:var(--muted);">Tài khoản đã lưu trên thiết bị này:</span>
-      <div id="recentUsersList" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
-    </div>
-
-    <!-- Form Đăng nhập -->
-    <form id="loginForm" onsubmit="handleLogin(event)">
-      <div class="grid">
-        <div>
-          <label>Email hoặc Số điện thoại *</label>
-          <input type="text" id="loginIdentifier" placeholder="Nhập email hoặc SĐT đã đăng ký" required />
-        </div>
-        <div>
-          <label>Mã PIN 4 số *</label>
-          <input type="password" id="loginPin" maxlength="4" pattern="\d{4}" placeholder="••••" required />
-        </div>
-      </div>
-      <button type="submit" class="btn">Đăng nhập vào hệ thống</button>
-    </form>
-
-    <!-- Form Đăng ký -->
-    <form id="registerForm" class="hidden" onsubmit="handleRegister(event)">
-      <div class="grid">
-        <div>
-          <label>Tên hiển thị *</label>
-          <input type="text" id="regName" placeholder="VD: Nguyễn Minh Anh" required />
-        </div>
-        <div>
-          <label>Mã PIN 4 số *</label>
-          <input type="password" id="regPin" maxlength="4" pattern="\d{4}" placeholder="4 chữ số (VD: 2468)" required />
-        </div>
-        <div>
-          <label>Email hoặc SĐT *</label>
-          <input type="text" id="regIdentifier" placeholder="VD: minhanh@gmail.com hoặc 0901234567" required />
-        </div>
-        <div>
-          <label>Ngân hàng nhận tiền (tùy chọn)</label>
-          <input type="text" id="regBank" placeholder="VD: Vietcombank, MB Bank..." />
-        </div>
-        <div>
-          <label>Số tài khoản (STK - tùy chọn)</label>
-          <input type="text" id="regAccountNo" placeholder="VD: 0123456789" />
-        </div>
-      </div>
-      <button type="submit" class="btn">Tạo tài khoản &amp; Vào hệ thống</button>
-    </form>
-  </section>
-
-  <!-- KHU VỰC LÀM VIỆC SAU KHI ĐĂNG NHẬP -->
-  <section id="appSection" class="hidden">
-    <!-- Thông tin tài khoản & Lịch sử đăng nhập -->
-    <div class="card">
-      <div class="flex-between">
-        <div>
-          <h2 style="margin-bottom:4px;">Xin chào, <span id="profileName"></span></h2>
-          <div style="font-size:13px; color:var(--muted);" id="profileMeta"></div>
-        </div>
-        <div>
-          <span class="pill" id="loginCountBadge">0 lần đăng nhập</span>
-        </div>
-      </div>
-
-      <h3 style="font-size:15px; margin:18px 0 8px;">Lịch sử đăng nhập của tài khoản</h3>
-      <div style="max-height:190px; overflow-y:auto; border:1px solid var(--border); border-radius:8px;">
-        <table>
-          <thead>
-            <tr>
-              <th>Lần</th>
-              <th>Thời gian đăng nhập</th>
-              <th>Trạng thái phiên</th>
-              <th>Thiết bị / Trình duyệt</th>
-            </tr>
-          </thead>
-          <tbody id="loginHistoryBody"></tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- Quản lý Nhóm & Dữ liệu cá nhân được bảo toàn sau khi đăng xuất -->
-    <div class="card">
-      <div class="flex-between">
-        <h2 style="margin:0;">Nhóm chi tiêu của bạn</h2>
-        <button class="btn" onclick="toggleCreateGroupForm()">+ Tạo nhóm mới</button>
-      </div>
-
-      <form id="createGroupForm" class="hidden" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border);" onsubmit="handleCreateGroup(event)">
-        <div class="grid">
-          <div>
-            <label>Tên nhóm *</label>
-            <input type="text" id="groupNameInput" placeholder="VD: Du lịch Đà Lạt K41" required />
-          </div>
-          <div>
-            <label>Danh sách thành viên (tối thiểu 4 người, cách nhau bằng dấu phẩy) *</label>
-            <input type="text" id="groupMembersInput" placeholder="VD: Phương, Linh, Anh, Phú" required />
-          </div>
-        </div>
-        <button type="submit" class="btn">Lưu nhóm</button>
-      </form>
-
-      <div id="groupsList" style="margin-top:16px;"></div>
-    </div>
-
-    <!-- Chi tiết nhóm đang chọn: Thêm khoản chi & Tự động cân đối nợ -->
-    <div id="groupDetailCard" class="card hidden">
-      <div class="flex-between">
-        <div>
-          <h2 id="activeGroupTitle" style="margin-bottom:4px;"></h2>
-          <div id="activeGroupMembers" style="font-size:13px; color:var(--muted);"></div>
-        </div>
-        <span class="pill" id="activeGroupCode"></span>
-      </div>
-
-      <form onsubmit="handleAddExpense(event)" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border);">
-        <div class="grid">
-          <div>
-            <label>Nội dung chi *</label>
-            <input type="text" id="expTitle" placeholder="VD: Tiền ăn tối" required />
-          </div>
-          <div>
-            <label>Số tiền (VNĐ) *</label>
-            <input type="number" id="expAmount" min="1000" step="1000" placeholder="VD: 400000" required />
-          </div>
-          <div>
-            <label>Người trả tiền *</label>
-            <select id="expPaidBy"></select>
-          </div>
-        </div>
-        <button type="submit" class="btn">Thêm khoản chi</button>
-      </form>
-
-      <h3 style="font-size:15px; margin:20px 0 8px;">Danh sách khoản chi đã lưu</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>Thời gian</th>
-            <th>Nội dung</th>
-            <th>Người chi</th>
-            <th>Số tiền</th>
-            <th>Thao tác</th>
-          </tr>
-        </thead>
-        <tbody id="expensesTableBody"></tbody>
-      </table>
-
-      <h3 style="font-size:15px; margin:20px 0 8px;">Đề xuất thanh toán tối giản (Greedy)</h3>
-      <div id="settlementBox" style="background:#f8fafc; padding:12px 14px; border-radius:8px; border:1px solid var(--border); font-size:14px;"></div>
-    </div>
-  </section>
-</div>
-
-<script>
-  // =========================================================
-  // LỚP LƯU TRỮ DỮ LIỆU BỀN VỮNG (KHÔNG BỊ XÓA KHI ĐĂNG XUẤT)
-  // =========================================================
-  const STORAGE_KEYS = {
-    USERS: "ges_users_v2",             // Danh sách toàn bộ tài khoản đã đăng ký
-    SESSION: "ges_current_session_v2", // Chỉ lưu ID phiên đang đăng nhập (xóa khi đăng xuất)
-    GROUPS: "ges_groups_v2"            // Toàn bộ nhóm, khoản chi và lịch sử thao tác
-  };
-
-  let activeGroupId = null;
-
-  function loadData(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch {
-      return fallback;
-    }
-  }
-
-  function saveData(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
-  }
-
-  function formatTime(isoString) {
-    if (!isoString) return "—";
-    const d = new Date(isoString);
-    return d.toLocaleString("vi-VN", {
-      hour12: false,
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit"
-    });
-  }
-
-  function formatVND(amount) {
-    return Number(amount || 0).toLocaleString("vi-VN") + " ₫";
-  }
-
-  function showAuthAlert(message, type = "err") {
-    const box = document.getElementById("authAlert");
-    box.textContent = message;
-    box.className = "alert " + type;
-  }
-
-  function clearAuthAlert() {
-    const box = document.getElementById("authAlert");
-    box.className = "alert";
-    box.textContent = "";
-  }
-
-  function switchAuthTab(tab) {
-    clearAuthAlert();
-    const isLogin = tab === "login";
-    document.getElementById("tabLoginBtn").classList.toggle("active", isLogin);
-    document.getElementById("tabRegisterBtn").classList.toggle("active", !isLogin);
-    document.getElementById("loginForm").classList.toggle("hidden", !isLogin);
-    document.getElementById("registerForm").classList.toggle("hidden", isLogin);
-  }
-
-  // Hiển thị các tài khoản từng đăng ký trên máy để chọn nhanh email/SĐT (vẫn bắt buộc nhập PIN)
-  function renderSavedAccountHints() {
-    const users = loadData(STORAGE_KEYS.USERS, []);
-    const box = document.getElementById("recentUsersBox");
-    const list = document.getElementById("recentUsersList");
-    if (!users.length) {
-      box.classList.add("hidden");
-      return;
-    }
-    box.classList.remove("hidden");
-    list.innerHTML = users
-      .map(
-        (u) =>
-          `<button type="button" class="account-chip" onclick="prefillLogin('${u.identifier.replace(/'/g, "\\'")}')">${u.name} (${u.identifier})</button>`
-      )
-      .join("");
-  }
-
-  function prefillLogin(identifier) {
-    switchAuthTab("login");
-    document.getElementById("loginIdentifier").value = identifier;
-    document.getElementById("loginPin").focus();
-  }
-
-  // =========================================================
-  // ĐĂNG KÝ, ĐĂNG NHẬP & LƯU LỊCH SỬ ĐĂNG NHẬP
-  // =========================================================
-  function recordLoginSession(user) {
-    const users = loadData(STORAGE_KEYS.USERS, []);
-    const idx = users.findIndex((u) => u.id === user.id);
-    if (idx === -1) return;
-
-    const sessionEntry = {
-      sessionId: "SES_" + Date.now(),
-      loginAt: new Date().toISOString(),
-      logoutAt: null,
-      device: navigator.platform || "Trình duyệt Web"
-    };
-
-    if (!Array.isArray(users[idx].loginHistory)) {
-      users[idx].loginHistory = [];
-    }
-    users[idx].loginHistory.unshift(sessionEntry);
-    saveData(STORAGE_KEYS.USERS, users);
-
-    saveData(STORAGE_KEYS.SESSION, {
-      userId: user.id,
-      sessionId: sessionEntry.sessionId
-    });
-  }
-
-  function handleRegister(e) {
-    e.preventDefault();
-    clearAuthAlert();
-
-    const name = document.getElementById("regName").value.trim();
-    const pin = document.getElementById("regPin").value.trim();
-    const identifier = document.getElementById("regIdentifier").value.trim().toLowerCase();
-    const bank = document.getElementById("regBank").value.trim();
-    const accountNo = document.getElementById("regAccountNo").value.trim();
-
-    if (!name || !identifier || !/^\d{4}$/.test(pin)) {
-      showAuthAlert("Vui lòng nhập đầy đủ Tên, Email/SĐT và mã PIN gồm đúng 4 chữ số.");
-      return;
-    }
-
-    const users = loadData(STORAGE_KEYS.USERS, []);
-    if (users.some((u) => u.identifier === identifier)) {
-      showAuthAlert("Email hoặc số điện thoại này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập.");
-      return;
-    }
-
-    const newUser = {
-      id: "USR_" + Date.now(),
-      name,
-      pin,
-      identifier,
-      bank,
-      accountNo,
-      createdAt: new Date().toISOString(),
-      loginHistory: []
-    };
-
-    users.push(newUser);
-    saveData(STORAGE_KEYS.USERS, users);
-
-    recordLoginSession(newUser);
-    e.target.reset();
-    renderApp();
-  }
-
-  function handleLogin(e) {
-    e.preventDefault();
-    clearAuthAlert();
-
-    const identifier = document.getElementById("loginIdentifier").value.trim().toLowerCase();
-    const pin = document.getElementById("loginPin").value.trim();
-
-    const users = loadData(STORAGE_KEYS.USERS, []);
-    const matchedUser = users.find((u) => u.identifier === identifier && u.pin === pin);
-
-    if (!matchedUser) {
-      showAuthAlert("Sai Email/SĐT hoặc mã PIN. Nếu chưa có tài khoản, hãy bấm 'Đăng ký tài khoản'.");
-      return;
-    }
-
-    recordLoginSession(matchedUser);
-    e.target.reset();
-    renderApp();
-  }
-
-  // Đăng xuất: Chỉ đóng phiên hiện tại, GIỮ NGUYÊN toàn bộ tài khoản, lịch sử đăng nhập & nhóm/khoản chi
-  function handleLogout() {
-    const session = loadData(STORAGE_KEYS.SESSION, null);
-    if (session) {
-      const users = loadData(STORAGE_KEYS.USERS, []);
-      const uIdx = users.findIndex((u) => u.id === session.userId);
-      if (uIdx !== -1 && Array.isArray(users[uIdx].loginHistory)) {
-        const sIdx = users[uIdx].loginHistory.findIndex((s) => s.sessionId === session.sessionId);
-        if (sIdx !== -1 && !users[uIdx].loginHistory[sIdx].logoutAt) {
-          users[uIdx].loginHistory[sIdx].logoutAt = new Date().toISOString();
-        }
-        saveData(STORAGE_KEYS.USERS, users);
-      }
-    }
-
-    localStorage.removeItem(STORAGE_KEYS.SESSION);
-    activeGroupId = null;
-    renderApp();
-  }
-
-  function getCurrentUser() {
-    const session = loadData(STORAGE_KEYS.SESSION, null);
-    if (!session) return null;
-    const users = loadData(STORAGE_KEYS.USERS, []);
-    return users.find((u) => u.id === session.userId) || null;
-  }
-
-  // =========================================================
-  // QUẢN LÝ NHÓM & KHOẢN CHI GẮN VỚI TÀI KHOẢN
-  // =========================================================
-  function toggleCreateGroupForm() {
-    document.getElementById("createGroupForm").classList.toggle("hidden");
-  }
-
-  function handleCreateGroup(e) {
-    e.preventDefault();
-    const currentUser = getCurrentUser();
-    if (!currentUser) return;
-
-    const name = document.getElementById("groupNameInput").value.trim();
-    const rawMembers = document.getElementById("groupMembersInput").value;
-    const members = [...new Set(rawMembers.split(",").map((m) => m.trim()).filter(Boolean))];
-
-    if (members.length < 4 || members.length > 100) {
-      alert("Nhóm phải có từ 4 đến 100 thành viên.");
-      return;
-    }
-
-    const groups = loadData(STORAGE_KEYS.GROUPS, []);
-    const inviteCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-
-    const newGroup = {
-      id: "GRP_" + Date.now(),
-      ownerId: currentUser.id,
-      name,
-      inviteCode,
-      members,
-      expenses: [],
-      createdAt: new Date().toISOString()
-    };
-
-    groups.unshift(newGroup);
-    saveData(STORAGE_KEYS.GROUPS, groups);
-
-    e.target.reset();
-    document.getElementById("createGroupForm").classList.add("hidden");
-    activeGroupId = newGroup.id;
-    renderApp();
-  }
-
-  function selectGroup(groupId) {
-    activeGroupId = groupId;
-    renderGroupsAndDetail();
-  }
-
-  function handleAddExpense(e) {
-    e.preventDefault();
-    const currentUser = getCurrentUser();
-    if (!currentUser || !activeGroupId) return;
-
-    const title = document.getElementById("expTitle").value.trim();
-    const amount = Number(document.getElementById("expAmount").value);
-    const paidBy = document.getElementById("expPaidBy").value;
-
-    const groups = loadData(STORAGE_KEYS.GROUPS, []);
-    const gIdx = groups.findIndex((g) => g.id === activeGroupId);
-    if (gIdx === -1) return;
-
-    groups[gIdx].expenses.unshift({
-      id: "EXP_" + Date.now(),
-      title,
-      amount,
-      paidBy,
-      createdBy: currentUser.name,
-      createdAt: new Date().toISOString()
-    });
-
-    saveData(STORAGE_KEYS.GROUPS, groups);
-    e.target.reset();
-    renderGroupsAndDetail();
-  }
-
-  function deleteExpense(expenseId) {
-    const groups = loadData(STORAGE_KEYS.GROUPS, []);
-    const gIdx = groups.findIndex((g) => g.id === activeGroupId);
-    if (gIdx === -1) return;
-
-    groups[gIdx].expenses = groups[gIdx].expenses.filter((ex) => ex.id !== expenseId);
-    saveData(STORAGE_KEYS.GROUPS, groups);
-    renderGroupsAndDetail();
-  }
-
-  // Thuật toán Greedy tối giản giao dịch công nợ
-  function calculateGreedySettlements(members, expenses) {
-    const net = {};
-    members.forEach((m) => (net[m] = 0));
-
-    expenses.forEach((ex) => {
-      const share = ex.amount / members.length;
-      if (net[ex.paidBy] !== undefined) net[ex.paidBy] += ex.amount;
-      members.forEach((m) => {
-        net[m] -= share;
-      });
-    });
-
-    const debtors = [];
-    const creditors = [];
-    Object.entries(net).forEach(([person, bal]) => {
-      if (bal < -1) debtors.push({ person, amount: -bal });
-      else if (bal > 1) creditors.push({ person, amount: bal });
-    });
-
-    const txns = [];
-    while (debtors.length && creditors.length) {
-      debtors.sort((a, b) => b.amount - a.amount);
-      creditors.sort((a, b) => b.amount - a.amount);
-
-      const d = debtors[0];
-      const c = creditors[0];
-      const pay = Math.min(d.amount, c.amount);
-
-      txns.push(`${d.person} chuyển cho ${c.person}: ${formatVND(Math.round(pay))}`);
-      d.amount -= pay;
-      c.amount -= pay;
-
-      if (d.amount <= 1) debtors.shift();
-      if (c.amount <= 1) creditors.shift();
-    }
-    return txns;
-  }
-
-  // =========================================================
-  // HIỂN THỊ GIAO DIỆN TỔNG THỂ
-  // =========================================================
-  function renderGroupsAndDetail() {
-    const currentUser = getCurrentUser();
-    if (!currentUser) return;
-
-    const allGroups = loadData(STORAGE_KEYS.GROUPS, []);
-    const myGroups = allGroups.filter((g) => g.ownerId === currentUser.id);
-    const listEl = document.getElementById("groupsList");
-
-    if (!myGroups.length) {
-      listEl.innerHTML = `<p style="color:var(--muted); font-size:14px;">Bạn chưa có nhóm nào. Hãy bấm <strong>+ Tạo nhóm mới</strong> để bắt đầu.</p>`;
-      document.getElementById("groupDetailCard").classList.add("hidden");
-      return;
-    }
-
-    if (!activeGroupId || !myGroups.some((g) => g.id === activeGroupId)) {
-      activeGroupId = myGroups[0].id;
-    }
-
-    listEl.innerHTML = myGroups
-      .map((g) => {
-        const total = g.expenses.reduce((s, x) => s + x.amount, 0);
-        const isSelected = g.id === activeGroupId;
-        return `
-          <div onclick="selectGroup('${g.id}')" style="padding:12px 14px; border:1px solid ${isSelected ? "var(--primary)" : "var(--border)"}; border-radius:8px; margin-bottom:8px; cursor:pointer; background:${isSelected ? "#f0f6ff" : "#fff"}; display:flex; justify-content:space-between; align-items:center;">
-            <div>
-              <strong>${g.name}</strong> <span class="pill">Mã mời: ${g.inviteCode}</span>
-              <div style="font-size:12px; color:var(--muted); margin-top:3px;">${g.members.length} thành viên • ${g.expenses.length} khoản chi</div>
-            </div>
-            <div style="font-weight:700; color:var(--primary);">${formatVND(total)}</div>
-          </div>
-        `;
-      })
-      .join("");
-
-    const activeGroup = myGroups.find((g) => g.id === activeGroupId);
-    const detailCard = document.getElementById("groupDetailCard");
-    detailCard.classList.remove("hidden");
-
-    document.getElementById("activeGroupTitle").textContent = activeGroup.name;
-    document.getElementById("activeGroupMembers").textContent = "Thành viên: " + activeGroup.members.join(", ");
-    document.getElementById("activeGroupCode").textContent = "Mã nhóm: " + activeGroup.inviteCode;
-
-    const paidBySelect = document.getElementById("expPaidBy");
-    paidBySelect.innerHTML = activeGroup.members.map((m) => `<option value="${m}">${m}</option>`).join("");
-
-    const expBody = document.getElementById("expensesTableBody");
-    if (!activeGroup.expenses.length) {
-      expBody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">Chưa có khoản chi nào được ghi nhận.</td></tr>`;
-    } else {
-      expBody.innerHTML = activeGroup.expenses
-        .map(
-          (ex) => `
-          <tr>
-            <td>${formatTime(ex.createdAt)}</td>
-            <td>${ex.title}</td>
-            <td>${ex.paidBy}</td>
-            <td><strong>${formatVND(ex.amount)}</strong></td>
-            <td><button class="btn btn-danger" style="padding:4px 10px; font-size:12px;" onclick="deleteExpense('${ex.id}')">Xóa</button></td>
-          </tr>
-        `
-        )
-        .join("");
-    }
-
-    const settlements = calculateGreedySettlements(activeGroup.members, activeGroup.expenses);
-    const settleBox = document.getElementById("settlementBox");
-    settleBox.innerHTML = settlements.length
-      ? settlements.map((line) => `<div>• ${line}</div>`).join("")
-      : "Tất cả thành viên đã cân bằng công nợ (không phát sinh khoản chuyển tiền).";
-  }
-
-  function renderApp() {
-    const currentUser = getCurrentUser();
-    const badge = document.getElementById("userStatusBadge");
-    const logoutBtn = document.getElementById("logoutBtn");
-    const authSection = document.getElementById("authSection");
-    const appSection = document.getElementById("appSection");
-
-    if (!currentUser) {
-      badge.textContent = "Chưa đăng nhập";
-      badge.classList.remove("logged-in");
-      logoutBtn.classList.add("hidden");
-      authSection.classList.remove("hidden");
-      appSection.classList.add("hidden");
-      renderSavedAccountHints();
-      return;
-    }
-
-    badge.textContent = `Đang đăng nhập: ${currentUser.name}`;
-    badge.classList.add("logged-in");
-    logoutBtn.classList.remove("hidden");
-    authSection.classList.add("hidden");
-    appSection.classList.remove("hidden");
-
-    document.getElementById("profileName").textContent = currentUser.name;
-    document.getElementById("profileMeta").textContent =
-      `Tài khoản: ${currentUser.identifier}` +
-      (currentUser.bank ? ` • Ngân hàng: ${currentUser.bank}` : "") +
-      (currentUser.accountNo ? ` • STK: ${currentUser.accountNo}` : "");
-
-    const history = currentUser.loginHistory || [];
-    document.getElementById("loginCountBadge").textContent = `${history.length} lần đăng nhập`;
-
-    const historyBody = document.getElementById("loginHistoryBody");
-    historyBody.innerHTML = history
-      .map((item, idx) => {
-        const number = history.length - idx;
-        const statusText = item.logoutAt
-          ? `Đã đăng xuất lúc ${formatTime(item.logoutAt)}`
-          : `<span style="color:var(--ok-text); font-weight:600;">Đang hoạt động</span>`;
-        return `
-          <tr>
-            <td>#${number}</td>
-            <td>${formatTime(item.loginAt)}</td>
-            <td>${statusText}</td>
-            <td>${item.device}</td>
-          </tr>
-        `;
-      })
-      .join("");
-
-    renderGroupsAndDetail();
-  }
-
-  // Khởi chạy ngay khi tải trang
-  renderApp();
-</script>
 </body>
 </html>
