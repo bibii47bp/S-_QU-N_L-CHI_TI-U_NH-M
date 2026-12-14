@@ -1900,3 +1900,768 @@
     subscribeGroupData
   };
 </script>
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Group Expense Splitter • Greedy + Heap + Undo/Redo</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #18202c;
+      --muted: #5c687a;
+      --primary: #0f52ba;
+      --primary-hover: #0b3f91;
+      --border: #dfe5ee;
+      --ok-bg: #e7f6ec;
+      --ok-text: #136f38;
+      --warn-bg: #fff3e0;
+      --warn-text: #9a4d00;
+      --err-bg: #fdecea;
+      --err-text: #a61b1b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    header h1 { margin: 0; font-size: 18px; color: var(--primary); }
+    .badge {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--warn-bg);
+      color: var(--warn-text);
+    }
+    .badge.logged-in { background: var(--ok-bg); color: var(--ok-text); }
+    .container { max-width: 980px; margin: 28px auto; padding: 0 16px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 6px rgba(16, 24, 40, 0.04);
+    }
+    .card h2 { margin-top: 0; font-size: 20px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 9px 16px;
+      border: 1px solid var(--border);
+      background: #eef2f7;
+      color: var(--text);
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; color: #344054; }
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      background: #fff;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--primary); }
+    .btn {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 8px;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .btn:hover { background: var(--primary-hover); }
+    .btn-outline {
+      background: #fff;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-outline:hover { background: #f2f4f7; }
+    .btn-danger { background: #d92d20; color: #fff; }
+    .btn-danger:hover { background: #b42318; }
+    .alert {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 14px;
+      display: none;
+    }
+    .alert.err { background: var(--err-bg); color: var(--err-text); display: block; }
+    .alert.ok { background: var(--ok-bg); color: var(--ok-text); display: block; }
+    .hidden { display: none !important; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 10px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { background: #f8fafc; font-weight: 600; color: var(--muted); }
+    .saved-accounts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; align-items: center; }
+    .account-chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .account-chip:hover { border-color: var(--primary); color: var(--primary); }
+    .pill {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #eef2f7;
+    }
+    .flex-between { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Group Expense Splitter • Greedy + Heap + Undo/Redo</h1>
+  <div style="display:flex; align-items:center; gap:10px;">
+    <span id="userStatusBadge" class="badge">Chưa đăng nhập</span>
+    <button id="logoutBtn" class="btn btn-outline hidden" onclick="handleLogout()">Đăng xuất</button>
+  </div>
+</header>
+
+<div class="container">
+  <!-- KHU VỰC ĐĂNG NHẬP / ĐĂNG KÝ (ĐÃ BỎ TÀI KHOẢN MẪU) -->
+  <section id="authSection" class="card">
+    <h2>Đăng nhập hoặc Tạo tài khoản mới</h2>
+
+    <div id="authAlert" class="alert"></div>
+
+    <div class="tabs">
+      <button id="tabLoginBtn" class="tab-btn active" onclick="switchAuthTab('login')">Đăng nhập</button>
+      <button id="tabRegisterBtn" class="tab-btn" onclick="switchAuthTab('register')">Đăng ký tài khoản</button>
+    </div>
+
+    <!-- Gợi ý nhanh các tài khoản đã từng đăng nhập trên trình duyệt này (nếu có) -->
+    <div id="recentUsersBox" class="saved-accounts hidden">
+      <span style="font-size:13px; color:var(--muted);">Tài khoản đã lưu trên thiết bị này:</span>
+      <div id="recentUsersList" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+    </div>
+
+    <!-- Form Đăng nhập -->
+    <form id="loginForm" onsubmit="handleLogin(event)">
+      <div class="grid">
+        <div>
+          <label>Email hoặc Số điện thoại *</label>
+          <input type="text" id="loginIdentifier" placeholder="Nhập email hoặc SĐT đã đăng ký" required />
+        </div>
+        <div>
+          <label>Mã PIN 4 số *</label>
+          <input type="password" id="loginPin" maxlength="4" pattern="\d{4}" placeholder="••••" required />
+        </div>
+      </div>
+      <button type="submit" class="btn">Đăng nhập vào hệ thống</button>
+    </form>
+
+    <!-- Form Đăng ký -->
+    <form id="registerForm" class="hidden" onsubmit="handleRegister(event)">
+      <div class="grid">
+        <div>
+          <label>Tên hiển thị *</label>
+          <input type="text" id="regName" placeholder="VD: Nguyễn Minh Anh" required />
+        </div>
+        <div>
+          <label>Mã PIN 4 số *</label>
+          <input type="password" id="regPin" maxlength="4" pattern="\d{4}" placeholder="4 chữ số (VD: 2468)" required />
+        </div>
+        <div>
+          <label>Email hoặc SĐT *</label>
+          <input type="text" id="regIdentifier" placeholder="VD: minhanh@gmail.com hoặc 0901234567" required />
+        </div>
+        <div>
+          <label>Ngân hàng nhận tiền (tùy chọn)</label>
+          <input type="text" id="regBank" placeholder="VD: Vietcombank, MB Bank..." />
+        </div>
+        <div>
+          <label>Số tài khoản (STK - tùy chọn)</label>
+          <input type="text" id="regAccountNo" placeholder="VD: 0123456789" />
+        </div>
+      </div>
+      <button type="submit" class="btn">Tạo tài khoản &amp; Vào hệ thống</button>
+    </form>
+  </section>
+
+  <!-- KHU VỰC LÀM VIỆC SAU KHI ĐĂNG NHẬP -->
+  <section id="appSection" class="hidden">
+    <!-- Thông tin tài khoản & Lịch sử đăng nhập -->
+    <div class="card">
+      <div class="flex-between">
+        <div>
+          <h2 style="margin-bottom:4px;">Xin chào, <span id="profileName"></span></h2>
+          <div style="font-size:13px; color:var(--muted);" id="profileMeta"></div>
+        </div>
+        <div>
+          <span class="pill" id="loginCountBadge">0 lần đăng nhập</span>
+        </div>
+      </div>
+
+      <h3 style="font-size:15px; margin:18px 0 8px;">Lịch sử đăng nhập của tài khoản</h3>
+      <div style="max-height:190px; overflow-y:auto; border:1px solid var(--border); border-radius:8px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Lần</th>
+              <th>Thời gian đăng nhập</th>
+              <th>Trạng thái phiên</th>
+              <th>Thiết bị / Trình duyệt</th>
+            </tr>
+          </thead>
+          <tbody id="loginHistoryBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Quản lý Nhóm & Dữ liệu cá nhân được bảo toàn sau khi đăng xuất -->
+    <div class="card">
+      <div class="flex-between">
+        <h2 style="margin:0;">Nhóm chi tiêu của bạn</h2>
+        <button class="btn" onclick="toggleCreateGroupForm()">+ Tạo nhóm mới</button>
+      </div>
+
+      <form id="createGroupForm" class="hidden" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border);" onsubmit="handleCreateGroup(event)">
+        <div class="grid">
+          <div>
+            <label>Tên nhóm *</label>
+            <input type="text" id="groupNameInput" placeholder="VD: Du lịch Đà Lạt K41" required />
+          </div>
+          <div>
+            <label>Danh sách thành viên (tối thiểu 4 người, cách nhau bằng dấu phẩy) *</label>
+            <input type="text" id="groupMembersInput" placeholder="VD: Phương, Linh, Anh, Phú" required />
+          </div>
+        </div>
+        <button type="submit" class="btn">Lưu nhóm</button>
+      </form>
+
+      <div id="groupsList" style="margin-top:16px;"></div>
+    </div>
+
+    <!-- Chi tiết nhóm đang chọn: Thêm khoản chi & Tự động cân đối nợ -->
+    <div id="groupDetailCard" class="card hidden">
+      <div class="flex-between">
+        <div>
+          <h2 id="activeGroupTitle" style="margin-bottom:4px;"></h2>
+          <div id="activeGroupMembers" style="font-size:13px; color:var(--muted);"></div>
+        </div>
+        <span class="pill" id="activeGroupCode"></span>
+      </div>
+
+      <form onsubmit="handleAddExpense(event)" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border);">
+        <div class="grid">
+          <div>
+            <label>Nội dung chi *</label>
+            <input type="text" id="expTitle" placeholder="VD: Tiền ăn tối" required />
+          </div>
+          <div>
+            <label>Số tiền (VNĐ) *</label>
+            <input type="number" id="expAmount" min="1000" step="1000" placeholder="VD: 400000" required />
+          </div>
+          <div>
+            <label>Người trả tiền *</label>
+            <select id="expPaidBy"></select>
+          </div>
+        </div>
+        <button type="submit" class="btn">Thêm khoản chi</button>
+      </form>
+
+      <h3 style="font-size:15px; margin:20px 0 8px;">Danh sách khoản chi đã lưu</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Thời gian</th>
+            <th>Nội dung</th>
+            <th>Người chi</th>
+            <th>Số tiền</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="expensesTableBody"></tbody>
+      </table>
+
+      <h3 style="font-size:15px; margin:20px 0 8px;">Đề xuất thanh toán tối giản (Greedy)</h3>
+      <div id="settlementBox" style="background:#f8fafc; padding:12px 14px; border-radius:8px; border:1px solid var(--border); font-size:14px;"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+  // =========================================================
+  // LỚP LƯU TRỮ DỮ LIỆU BỀN VỮNG (KHÔNG BỊ XÓA KHI ĐĂNG XUẤT)
+  // =========================================================
+  const STORAGE_KEYS = {
+    USERS: "ges_users_v2",             // Danh sách toàn bộ tài khoản đã đăng ký
+    SESSION: "ges_current_session_v2", // Chỉ lưu ID phiên đang đăng nhập (xóa khi đăng xuất)
+    GROUPS: "ges_groups_v2"            // Toàn bộ nhóm, khoản chi và lịch sử thao tác
+  };
+
+  let activeGroupId = null;
+
+  function loadData(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveData(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+  }
+
+  function formatTime(isoString) {
+    if (!isoString) return "—";
+    const d = new Date(isoString);
+    return d.toLocaleString("vi-VN", {
+      hour12: false,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  }
+
+  function formatVND(amount) {
+    return Number(amount || 0).toLocaleString("vi-VN") + " ₫";
+  }
+
+  function showAuthAlert(message, type = "err") {
+    const box = document.getElementById("authAlert");
+    box.textContent = message;
+    box.className = "alert " + type;
+  }
+
+  function clearAuthAlert() {
+    const box = document.getElementById("authAlert");
+    box.className = "alert";
+    box.textContent = "";
+  }
+
+  function switchAuthTab(tab) {
+    clearAuthAlert();
+    const isLogin = tab === "login";
+    document.getElementById("tabLoginBtn").classList.toggle("active", isLogin);
+    document.getElementById("tabRegisterBtn").classList.toggle("active", !isLogin);
+    document.getElementById("loginForm").classList.toggle("hidden", !isLogin);
+    document.getElementById("registerForm").classList.toggle("hidden", isLogin);
+  }
+
+  // Hiển thị các tài khoản từng đăng ký trên máy để chọn nhanh email/SĐT (vẫn bắt buộc nhập PIN)
+  function renderSavedAccountHints() {
+    const users = loadData(STORAGE_KEYS.USERS, []);
+    const box = document.getElementById("recentUsersBox");
+    const list = document.getElementById("recentUsersList");
+    if (!users.length) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+    list.innerHTML = users
+      .map(
+        (u) =>
+          `<button type="button" class="account-chip" onclick="prefillLogin('${u.identifier.replace(/'/g, "\\'")}')">${u.name} (${u.identifier})</button>`
+      )
+      .join("");
+  }
+
+  function prefillLogin(identifier) {
+    switchAuthTab("login");
+    document.getElementById("loginIdentifier").value = identifier;
+    document.getElementById("loginPin").focus();
+  }
+
+  // =========================================================
+  // ĐĂNG KÝ, ĐĂNG NHẬP & LƯU LỊCH SỬ ĐĂNG NHẬP
+  // =========================================================
+  function recordLoginSession(user) {
+    const users = loadData(STORAGE_KEYS.USERS, []);
+    const idx = users.findIndex((u) => u.id === user.id);
+    if (idx === -1) return;
+
+    const sessionEntry = {
+      sessionId: "SES_" + Date.now(),
+      loginAt: new Date().toISOString(),
+      logoutAt: null,
+      device: navigator.platform || "Trình duyệt Web"
+    };
+
+    if (!Array.isArray(users[idx].loginHistory)) {
+      users[idx].loginHistory = [];
+    }
+    users[idx].loginHistory.unshift(sessionEntry);
+    saveData(STORAGE_KEYS.USERS, users);
+
+    saveData(STORAGE_KEYS.SESSION, {
+      userId: user.id,
+      sessionId: sessionEntry.sessionId
+    });
+  }
+
+  function handleRegister(e) {
+    e.preventDefault();
+    clearAuthAlert();
+
+    const name = document.getElementById("regName").value.trim();
+    const pin = document.getElementById("regPin").value.trim();
+    const identifier = document.getElementById("regIdentifier").value.trim().toLowerCase();
+    const bank = document.getElementById("regBank").value.trim();
+    const accountNo = document.getElementById("regAccountNo").value.trim();
+
+    if (!name || !identifier || !/^\d{4}$/.test(pin)) {
+      showAuthAlert("Vui lòng nhập đầy đủ Tên, Email/SĐT và mã PIN gồm đúng 4 chữ số.");
+      return;
+    }
+
+    const users = loadData(STORAGE_KEYS.USERS, []);
+    if (users.some((u) => u.identifier === identifier)) {
+      showAuthAlert("Email hoặc số điện thoại này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập.");
+      return;
+    }
+
+    const newUser = {
+      id: "USR_" + Date.now(),
+      name,
+      pin,
+      identifier,
+      bank,
+      accountNo,
+      createdAt: new Date().toISOString(),
+      loginHistory: []
+    };
+
+    users.push(newUser);
+    saveData(STORAGE_KEYS.USERS, users);
+
+    recordLoginSession(newUser);
+    e.target.reset();
+    renderApp();
+  }
+
+  function handleLogin(e) {
+    e.preventDefault();
+    clearAuthAlert();
+
+    const identifier = document.getElementById("loginIdentifier").value.trim().toLowerCase();
+    const pin = document.getElementById("loginPin").value.trim();
+
+    const users = loadData(STORAGE_KEYS.USERS, []);
+    const matchedUser = users.find((u) => u.identifier === identifier && u.pin === pin);
+
+    if (!matchedUser) {
+      showAuthAlert("Sai Email/SĐT hoặc mã PIN. Nếu chưa có tài khoản, hãy bấm 'Đăng ký tài khoản'.");
+      return;
+    }
+
+    recordLoginSession(matchedUser);
+    e.target.reset();
+    renderApp();
+  }
+
+  // Đăng xuất: Chỉ đóng phiên hiện tại, GIỮ NGUYÊN toàn bộ tài khoản, lịch sử đăng nhập & nhóm/khoản chi
+  function handleLogout() {
+    const session = loadData(STORAGE_KEYS.SESSION, null);
+    if (session) {
+      const users = loadData(STORAGE_KEYS.USERS, []);
+      const uIdx = users.findIndex((u) => u.id === session.userId);
+      if (uIdx !== -1 && Array.isArray(users[uIdx].loginHistory)) {
+        const sIdx = users[uIdx].loginHistory.findIndex((s) => s.sessionId === session.sessionId);
+        if (sIdx !== -1 && !users[uIdx].loginHistory[sIdx].logoutAt) {
+          users[uIdx].loginHistory[sIdx].logoutAt = new Date().toISOString();
+        }
+        saveData(STORAGE_KEYS.USERS, users);
+      }
+    }
+
+    localStorage.removeItem(STORAGE_KEYS.SESSION);
+    activeGroupId = null;
+    renderApp();
+  }
+
+  function getCurrentUser() {
+    const session = loadData(STORAGE_KEYS.SESSION, null);
+    if (!session) return null;
+    const users = loadData(STORAGE_KEYS.USERS, []);
+    return users.find((u) => u.id === session.userId) || null;
+  }
+
+  // =========================================================
+  // QUẢN LÝ NHÓM & KHOẢN CHI GẮN VỚI TÀI KHOẢN
+  // =========================================================
+  function toggleCreateGroupForm() {
+    document.getElementById("createGroupForm").classList.toggle("hidden");
+  }
+
+  function handleCreateGroup(e) {
+    e.preventDefault();
+    const currentUser = getCurrentUser();
+    if (!currentUser) return;
+
+    const name = document.getElementById("groupNameInput").value.trim();
+    const rawMembers = document.getElementById("groupMembersInput").value;
+    const members = [...new Set(rawMembers.split(",").map((m) => m.trim()).filter(Boolean))];
+
+    if (members.length < 4 || members.length > 100) {
+      alert("Nhóm phải có từ 4 đến 100 thành viên.");
+      return;
+    }
+
+    const groups = loadData(STORAGE_KEYS.GROUPS, []);
+    const inviteCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+
+    const newGroup = {
+      id: "GRP_" + Date.now(),
+      ownerId: currentUser.id,
+      name,
+      inviteCode,
+      members,
+      expenses: [],
+      createdAt: new Date().toISOString()
+    };
+
+    groups.unshift(newGroup);
+    saveData(STORAGE_KEYS.GROUPS, groups);
+
+    e.target.reset();
+    document.getElementById("createGroupForm").classList.add("hidden");
+    activeGroupId = newGroup.id;
+    renderApp();
+  }
+
+  function selectGroup(groupId) {
+    activeGroupId = groupId;
+    renderGroupsAndDetail();
+  }
+
+  function handleAddExpense(e) {
+    e.preventDefault();
+    const currentUser = getCurrentUser();
+    if (!currentUser || !activeGroupId) return;
+
+    const title = document.getElementById("expTitle").value.trim();
+    const amount = Number(document.getElementById("expAmount").value);
+    const paidBy = document.getElementById("expPaidBy").value;
+
+    const groups = loadData(STORAGE_KEYS.GROUPS, []);
+    const gIdx = groups.findIndex((g) => g.id === activeGroupId);
+    if (gIdx === -1) return;
+
+    groups[gIdx].expenses.unshift({
+      id: "EXP_" + Date.now(),
+      title,
+      amount,
+      paidBy,
+      createdBy: currentUser.name,
+      createdAt: new Date().toISOString()
+    });
+
+    saveData(STORAGE_KEYS.GROUPS, groups);
+    e.target.reset();
+    renderGroupsAndDetail();
+  }
+
+  function deleteExpense(expenseId) {
+    const groups = loadData(STORAGE_KEYS.GROUPS, []);
+    const gIdx = groups.findIndex((g) => g.id === activeGroupId);
+    if (gIdx === -1) return;
+
+    groups[gIdx].expenses = groups[gIdx].expenses.filter((ex) => ex.id !== expenseId);
+    saveData(STORAGE_KEYS.GROUPS, groups);
+    renderGroupsAndDetail();
+  }
+
+  // Thuật toán Greedy tối giản giao dịch công nợ
+  function calculateGreedySettlements(members, expenses) {
+    const net = {};
+    members.forEach((m) => (net[m] = 0));
+
+    expenses.forEach((ex) => {
+      const share = ex.amount / members.length;
+      if (net[ex.paidBy] !== undefined) net[ex.paidBy] += ex.amount;
+      members.forEach((m) => {
+        net[m] -= share;
+      });
+    });
+
+    const debtors = [];
+    const creditors = [];
+    Object.entries(net).forEach(([person, bal]) => {
+      if (bal < -1) debtors.push({ person, amount: -bal });
+      else if (bal > 1) creditors.push({ person, amount: bal });
+    });
+
+    const txns = [];
+    while (debtors.length && creditors.length) {
+      debtors.sort((a, b) => b.amount - a.amount);
+      creditors.sort((a, b) => b.amount - a.amount);
+
+      const d = debtors[0];
+      const c = creditors[0];
+      const pay = Math.min(d.amount, c.amount);
+
+      txns.push(`${d.person} chuyển cho ${c.person}: ${formatVND(Math.round(pay))}`);
+      d.amount -= pay;
+      c.amount -= pay;
+
+      if (d.amount <= 1) debtors.shift();
+      if (c.amount <= 1) creditors.shift();
+    }
+    return txns;
+  }
+
+  // =========================================================
+  // HIỂN THỊ GIAO DIỆN TỔNG THỂ
+  // =========================================================
+  function renderGroupsAndDetail() {
+    const currentUser = getCurrentUser();
+    if (!currentUser) return;
+
+    const allGroups = loadData(STORAGE_KEYS.GROUPS, []);
+    const myGroups = allGroups.filter((g) => g.ownerId === currentUser.id);
+    const listEl = document.getElementById("groupsList");
+
+    if (!myGroups.length) {
+      listEl.innerHTML = `<p style="color:var(--muted); font-size:14px;">Bạn chưa có nhóm nào. Hãy bấm <strong>+ Tạo nhóm mới</strong> để bắt đầu.</p>`;
+      document.getElementById("groupDetailCard").classList.add("hidden");
+      return;
+    }
+
+    if (!activeGroupId || !myGroups.some((g) => g.id === activeGroupId)) {
+      activeGroupId = myGroups[0].id;
+    }
+
+    listEl.innerHTML = myGroups
+      .map((g) => {
+        const total = g.expenses.reduce((s, x) => s + x.amount, 0);
+        const isSelected = g.id === activeGroupId;
+        return `
+          <div onclick="selectGroup('${g.id}')" style="padding:12px 14px; border:1px solid ${isSelected ? "var(--primary)" : "var(--border)"}; border-radius:8px; margin-bottom:8px; cursor:pointer; background:${isSelected ? "#f0f6ff" : "#fff"}; display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <strong>${g.name}</strong> <span class="pill">Mã mời: ${g.inviteCode}</span>
+              <div style="font-size:12px; color:var(--muted); margin-top:3px;">${g.members.length} thành viên • ${g.expenses.length} khoản chi</div>
+            </div>
+            <div style="font-weight:700; color:var(--primary);">${formatVND(total)}</div>
+          </div>
+        `;
+      })
+      .join("");
+
+    const activeGroup = myGroups.find((g) => g.id === activeGroupId);
+    const detailCard = document.getElementById("groupDetailCard");
+    detailCard.classList.remove("hidden");
+
+    document.getElementById("activeGroupTitle").textContent = activeGroup.name;
+    document.getElementById("activeGroupMembers").textContent = "Thành viên: " + activeGroup.members.join(", ");
+    document.getElementById("activeGroupCode").textContent = "Mã nhóm: " + activeGroup.inviteCode;
+
+    const paidBySelect = document.getElementById("expPaidBy");
+    paidBySelect.innerHTML = activeGroup.members.map((m) => `<option value="${m}">${m}</option>`).join("");
+
+    const expBody = document.getElementById("expensesTableBody");
+    if (!activeGroup.expenses.length) {
+      expBody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">Chưa có khoản chi nào được ghi nhận.</td></tr>`;
+    } else {
+      expBody.innerHTML = activeGroup.expenses
+        .map(
+          (ex) => `
+          <tr>
+            <td>${formatTime(ex.createdAt)}</td>
+            <td>${ex.title}</td>
+            <td>${ex.paidBy}</td>
+            <td><strong>${formatVND(ex.amount)}</strong></td>
+            <td><button class="btn btn-danger" style="padding:4px 10px; font-size:12px;" onclick="deleteExpense('${ex.id}')">Xóa</button></td>
+          </tr>
+        `
+        )
+        .join("");
+    }
+
+    const settlements = calculateGreedySettlements(activeGroup.members, activeGroup.expenses);
+    const settleBox = document.getElementById("settlementBox");
+    settleBox.innerHTML = settlements.length
+      ? settlements.map((line) => `<div>• ${line}</div>`).join("")
+      : "Tất cả thành viên đã cân bằng công nợ (không phát sinh khoản chuyển tiền).";
+  }
+
+  function renderApp() {
+    const currentUser = getCurrentUser();
+    const badge = document.getElementById("userStatusBadge");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const authSection = document.getElementById("authSection");
+    const appSection = document.getElementById("appSection");
+
+    if (!currentUser) {
+      badge.textContent = "Chưa đăng nhập";
+      badge.classList.remove("logged-in");
+      logoutBtn.classList.add("hidden");
+      authSection.classList.remove("hidden");
+      appSection.classList.add("hidden");
+      renderSavedAccountHints();
+      return;
+    }
+
+    badge.textContent = `Đang đăng nhập: ${currentUser.name}`;
+    badge.classList.add("logged-in");
+    logoutBtn.classList.remove("hidden");
+    authSection.classList.add("hidden");
+    appSection.classList.remove("hidden");
+
+    document.getElementById("profileName").textContent = currentUser.name;
+    document.getElementById("profileMeta").textContent =
+      `Tài khoản: ${currentUser.identifier}` +
+      (currentUser.bank ? ` • Ngân hàng: ${currentUser.bank}` : "") +
+      (currentUser.accountNo ? ` • STK: ${currentUser.accountNo}` : "");
+
+    const history = currentUser.loginHistory || [];
+    document.getElementById("loginCountBadge").textContent = `${history.length} lần đăng nhập`;
+
+    const historyBody = document.getElementById("loginHistoryBody");
+    historyBody.innerHTML = history
+      .map((item, idx) => {
+        const number = history.length - idx;
+        const statusText = item.logoutAt
+          ? `Đã đăng xuất lúc ${formatTime(item.logoutAt)}`
+          : `<span style="color:var(--ok-text); font-weight:600;">Đang hoạt động</span>`;
+        return `
+          <tr>
+            <td>#${number}</td>
+            <td>${formatTime(item.loginAt)}</td>
+            <td>${statusText}</td>
+            <td>${item.device}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    renderGroupsAndDetail();
+  }
+
+  // Khởi chạy ngay khi tải trang
+  renderApp();
+</script>
+</body>
+</html>
