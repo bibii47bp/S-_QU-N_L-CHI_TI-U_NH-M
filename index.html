@@ -1687,3 +1687,216 @@
   </script>
 </body>
 </html>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+  import {
+    getFirestore,
+    collection,
+    doc,
+    addDoc,
+    getDocs,
+    updateDoc,
+    deleteDoc,
+    query,
+    where,
+    orderBy,
+    onSnapshot,
+    serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  // 1. DÁN CẤU HÌNH FIREBASE CỦA BẠN VÀO ĐÂY
+  const firebaseConfig = {
+    apiKey: "YOUR_API_KEY",
+    authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+    projectId: "YOUR_PROJECT_ID",
+    storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
+    messagingSenderId: "YOUR_SENDER_ID",
+    appId: "YOUR_APP_ID"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  // Hàm phụ trợ: Tạo mã mời 6 ký tự ngẫu nhiên
+  function generateInviteCode() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "";
+    for (let i = 0; i < 6; i++) {
+      code += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return code;
+  }
+
+  // Hàm phụ trợ: Ghi nhật ký mọi thay đổi vào collection 'activityLogs'
+  async function writeActivityLog(groupId, actor, action, beforeData = null, afterData = null) {
+    await addDoc(collection(db, "activityLogs"), {
+      groupId,
+      actor: actor || "Thành viên ẩn danh",
+      action,
+      beforeData,
+      afterData,
+      timestamp: serverTimestamp()
+    });
+  }
+
+  // ==========================================
+  // 2. CÁC HÀM QUẢN LÝ NHÓM (GROUPS)
+  // ==========================================
+
+  // Tạo nhóm mới (Tối thiểu 4 thành viên, tối đa 100 thành viên)
+  async function createGroup(groupName, membersList, actorName) {
+    if (!Array.isArray(membersList) || membersList.length < 4 || membersList.length > 100) {
+      throw new Error("Nhóm phải có từ 4 đến 100 thành viên.");
+    }
+
+    // Đảm bảo mã mời không bị trùng
+    let inviteCode = generateInviteCode();
+    let isDuplicate = true;
+    while (isDuplicate) {
+      const snap = await getDocs(query(collection(db, "groups"), where("inviteCode", "==", inviteCode)));
+      if (snap.empty) {
+        isDuplicate = false;
+      } else {
+        inviteCode = generateInviteCode();
+      }
+    }
+
+    const groupPayload = {
+      name: groupName.trim(),
+      inviteCode,
+      members: membersList,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+
+    const docRef = await addDoc(collection(db, "groups"), groupPayload);
+    await writeActivityLog(docRef.id, actorName, "Tạo nhóm mới", null, {
+      name: groupPayload.name,
+      inviteCode,
+      members: membersList
+    });
+
+    return { id: docRef.id, inviteCode };
+  }
+
+  // Tham gia / mở nhóm bằng mã mời
+  async function getGroupByInviteCode(inviteCode) {
+    const q = query(
+      collection(db, "groups"),
+      where("inviteCode", "==", inviteCode.trim().toUpperCase())
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return null;
+    const docSnap = snap.docs[0];
+    return { id: docSnap.id, ...docSnap.data() };
+  }
+
+  // Thêm thành viên mới vào nhóm (giới hạn tối đa 100 người)
+  async function addMemberToGroup(groupId, currentMembers, newMemberName, actorName) {
+    if (currentMembers.length >= 100) {
+      throw new Error("Nhóm đã đạt giới hạn tối đa 100 thành viên.");
+    }
+    const cleanName = newMemberName.trim();
+    if (!cleanName || currentMembers.includes(cleanName)) {
+      throw new Error("Tên thành viên không hợp lệ hoặc đã tồn tại.");
+    }
+
+    const updatedMembers = [...currentMembers, cleanName];
+    await updateDoc(doc(db, "groups", groupId), {
+      members: updatedMembers,
+      updatedAt: serverTimestamp()
+    });
+
+    await writeActivityLog(groupId, actorName, `Thêm thành viên: ${cleanName}`, currentMembers, updatedMembers);
+    return updatedMembers;
+  }
+
+  // ==========================================
+  // 3. CÁC HÀM QUẢN LÝ KHOẢN CHI (EXPENSES)
+  // ==========================================
+
+  // Thêm khoản chi mới
+  async function addExpense(groupId, expenseData, actorName) {
+    // expenseData: { title, amount, paidBy, splitBetween, note }
+    const payload = {
+      groupId,
+      title: expenseData.title.trim(),
+      amount: Number(expenseData.amount),
+      paidBy: expenseData.paidBy,
+      splitBetween: expenseData.splitBetween,
+      note: expenseData.note || "",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+
+    const docRef = await addDoc(collection(db, "expenses"), payload);
+    await writeActivityLog(groupId, actorName, `Thêm khoản chi: ${payload.title}`, null, payload);
+    return docRef.id;
+  }
+
+  // Chỉnh sửa khoản chi đã có
+  async function updateExpense(groupId, expenseId, oldData, newData, actorName) {
+    const updatedFields = {
+      title: newData.title.trim(),
+      amount: Number(newData.amount),
+      paidBy: newData.paidBy,
+      splitBetween: newData.splitBetween,
+      note: newData.note || "",
+      updatedAt: serverTimestamp()
+    };
+
+    await updateDoc(doc(db, "expenses", expenseId), updatedFields);
+    await writeActivityLog(groupId, actorName, `Cập nhật khoản chi: ${updatedFields.title}`, oldData, updatedFields);
+  }
+
+  // Xóa khoản chi
+  async function deleteExpense(groupId, expenseId, oldData, actorName) {
+    await deleteDoc(doc(db, "expenses", expenseId));
+    await writeActivityLog(groupId, actorName, `Xóa khoản chi: ${oldData.title}`, oldData, null);
+  }
+
+  // ==========================================
+  // 4. LẮNG NGHE DỮ LIỆU REALTIME KHI MỞ NHÓM
+  // ==========================================
+
+  function subscribeGroupData(groupId, onExpensesChange, onLogsChange) {
+    // Lắng nghe danh sách khoản chi của nhóm
+    const qExpenses = query(
+      collection(db, "expenses"),
+      where("groupId", "==", groupId),
+      orderBy("createdAt", "desc")
+    );
+    const unsubExpenses = onSnapshot(qExpenses, (snapshot) => {
+      const items = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      onExpensesChange(items); // Gọi hàm render UI + thuật toán chia nợ của bạn tại đây
+    });
+
+    // Lắng nghe lịch sử thay đổi của nhóm
+    const qLogs = query(
+      collection(db, "activityLogs"),
+      where("groupId", "==", groupId),
+      orderBy("timestamp", "desc")
+    );
+    const unsubLogs = onSnapshot(qLogs, (snapshot) => {
+      const logs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      onLogsChange(logs); // Gọi hàm hiển thị lịch sử thay đổi trên UI
+    });
+
+    // Trả về hàm hủy lắng nghe khi người dùng rời nhóm
+    return () => {
+      unsubExpenses();
+      unsubLogs();
+    };
+  }
+
+  // Gắn ra window để các nút bấm onclick trong HTML gọi trực tiếp được
+  window.DBService = {
+    createGroup,
+    getGroupByInviteCode,
+    addMemberToGroup,
+    addExpense,
+    updateExpense,
+    deleteExpense,
+    subscribeGroupData
+  };
+</script>
